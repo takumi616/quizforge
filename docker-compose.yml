@@ -1,0 +1,26 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/quizforge
+      SPRING_DATASOURCE_USERNAME: quizforge
+      SPRING_DATASOURCE_PASSWORD: quizforge
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: quizforge
+      POSTGRES_USER: quizforge
+      POSTGRES_PASSWORD: quizforge
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quizforge"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
