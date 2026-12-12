@@ -20,8 +20,5 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Grant execute permission for mvnw
-        run: chmod +x ./mvnw
-
       - name: Build and test
-        run: ./mvnw test
+        run: mvn test -B --no-transfer-progress
