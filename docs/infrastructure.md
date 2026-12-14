@@ -99,9 +99,17 @@ flowchart LR
 
 ### リポジトリ（Public）に含めない値
 
-- AWS アカウント ID、ARN、ALB の DNS 名、RDS エンドポイント、許可する IP、通知先メールアドレス
-- これらは `terraform.tfvars` に記載し、Git 管理対象外にする（`terraform.tfvars.example` のみコミット）
-- `*.tfstate`、`.terraform/` もコミットしない。`.terraform.lock.hcl` はコミットする
+AWS アカウント ID、ARN、ALB の DNS 名、RDS エンドポイント、許可する IP、通知先メールアドレスはリポジトリに含めない。
+
+| ファイル | Git | 備考 |
+|---|---|---|
+| `*.tf` | 管理する | |
+| `.terraform.lock.hcl` | 管理する | プロバイダのバージョン固定 |
+| `terraform.tfvars.example` / `backend.hcl.example` | 管理する | 設定値の見本 |
+| `terraform.tfvars` | 管理しない | 許可する IP、通知先メールアドレス等 |
+| `backend.hcl` | 管理しない | tfstate バケット名（アカウント ID を含む） |
+| `*.tfstate` | 管理しない | bootstrap の state はローカルにのみ存在するため削除しないこと |
+| `.terraform/` | 管理しない | `terraform init` で再取得できる |
 
 ### コスト
 
@@ -125,6 +133,7 @@ infra/
 │       ├── main.tf                 # モジュール呼び出し
 │       ├── locals.tf               # 命名プレフィックス、ロググループ名など
 │       ├── backend.tf              # S3 backend（use_lockfile = true）
+│       ├── backend.hcl.example     # backend のバケット名（backend.hcl は Git 管理外）
 │       ├── providers.tf            # AWS provider、default_tags
 │       ├── versions.tf             # Terraform / provider のバージョン制約
 │       ├── variables.tf
@@ -172,8 +181,54 @@ infra/
         └── outputs.tf
 ```
 
-### 適用順
+## 環境の作成・削除
 
-1. `bootstrap`
-2. `envs/dev`（`network` → `storage` / `database` / `ecr` → `iam` → `ecs` → `budget`）
-   - `ecs` の apply 前に ECR へイメージを push しておく
+dev 環境はいつでも削除・再作成できるようにしている。
+
+- ECR は `force_delete = true`（イメージが残っていても削除できる）
+- 学習ノートのバケットは `force_destroy = true`。ノートの原本は手元で管理し、`aws s3 sync` でアップロードする
+- RDS は `skip_final_snapshot = true`（ベクトルデータはノートから再生成できるため）
+
+### 事前準備
+
+- AWS CLI の認証設定（root ユーザは使わず、MFA を設定したユーザを使う）
+- Terraform（1.10 以上）、Docker
+- 東京リージョンで利用可能な Claude のモデル ID / 推論プロファイル ID の確認（必要に応じてコンソールでモデルアクセスを有効化）
+- アプリ側の対応
+  - `spring-boot-starter-actuator` の追加（ALB ヘルスチェック用）
+  - Dockerfile に `USER` を追加し、非 root で実行する
+
+`terraform.tfvars` に設定する値:
+
+| 変数 | 内容 |
+|---|---|
+| `allowed_cidr_blocks` | ALB へのアクセスを許可する自分のグローバル IP（例: `x.x.x.x/32`） |
+| `bedrock_chat_model_id` | Claude のモデル ID / 推論プロファイル ID |
+| `budget_notification_emails` | 予算アラートの通知先 |
+
+`image_tag` は Makefile が Git のコミット SHA から自動で渡す。
+
+### 初回のみ
+
+```bash
+# tfstate 用バケットの作成（state はローカルの infra/bootstrap/terraform.tfstate。削除しないこと）
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap apply
+
+# 設定ファイルの作成
+cp infra/envs/dev/backend.hcl.example infra/envs/dev/backend.hcl          # bucket を bootstrap の出力値に変更
+cp infra/envs/dev/terraform.tfvars.example infra/envs/dev/terraform.tfvars  # 各値を記入
+
+make init
+```
+
+### 作成・削除
+
+```bash
+make up     # ECR 作成 → イメージ build/push → 全リソース作成
+make down   # 全リソース削除（tfstate バケットは残る）
+```
+
+- `make up` は ECS がイメージを取得できるよう、ECR の作成とイメージの push を先に行う
+- イメージタグは Git のコミット SHA。未コミットの変更がある場合は日時付きのタグになる
+- 再作成時は bootstrap と `make init` は不要

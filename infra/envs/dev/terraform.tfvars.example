@@ -1,0 +1,15 @@
+# terraform.tfvars にコピーして使う（terraform.tfvars は Git 管理外）
+
+# ALB へのアクセスを許可する自分のグローバル IP
+allowed_cidr_blocks = ["203.0.113.10/32"]
+
+# image_tag は Makefile が Git のコミット SHA から自動で渡す（make up / make plan）
+
+# 東京リージョンで利用可能な Claude のモデル ID / 推論プロファイル ID
+bedrock_chat_model_id = "<claude-model-or-inference-profile-id>"
+
+# 予算アラートの通知先
+budget_notification_emails = ["you@example.com"]
+
+# 使わないときは 0
+# desired_count = 1

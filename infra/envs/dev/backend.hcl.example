@@ -1,0 +1,3 @@
+# backend.hcl にコピーして使う（backend.hcl は Git 管理外）
+# 値は infra/bootstrap の output "tfstate_bucket_name"
+bucket = "quizforge-tfstate-<account-id>"
